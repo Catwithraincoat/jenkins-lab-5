@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Подготовить локальные Nexus и SonarQube для двух задач Jenkins."""
 
 import base64
 import json
@@ -59,7 +58,6 @@ class API:
                     return json.load(response)
         except HTTPError as exc:
             if exc.code not in ignore:
-                # Тело ошибки может содержать значения переданных полей.
                 raise SystemExit(f"{method} {request.full_url} — HTTP {exc.code}") from None
         return None
 
@@ -122,7 +120,6 @@ def configure_sonar():
     if sonar.request(f"/components/show?component={PROJECT}", ignore=(404,)) is None:
         sonar.request("/projects/create", "POST", form={"project": PROJECT, "name": PROJECT})
 
-    # После перезапуска сохраняем рабочий токен. Утерянный токен прочитать повторно нельзя.
     name = "jenkins-lab-5"
     tokens = sonar.request("/user_tokens/search")["userTokens"]
     token = next((t for t in tokens if t["name"] == name), None)

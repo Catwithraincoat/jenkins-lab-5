@@ -30,7 +30,6 @@ jenkins.securityRealm = realm
 if (User.getById('admin', false) == null) {
     realm.createAccount('admin', secret('jenkins-password'))
 }
-// Сборка ждет деплой, поэтому второму заданию нужен свободный исполнитель.
 jenkins.numExecutors = 2
 JenkinsLocationConfiguration.get().url = System.getenv('JENKINS_URL')
 jenkins.save()
@@ -63,7 +62,6 @@ def branch = new BranchSpec('*/' + System.getenv('LAB_BRANCH'))
 ['deploy', 'build'].each { stage ->
     def name = "lab-5-$stage"
     def job = jenkins.getItem(name) ?: jenkins.createProject(WorkflowJob, name)
-    // Jenkins фильтрует переменные окружения до первого чтения Jenkinsfile.deploy.
     if (stage == 'deploy' && !job.getProperty(ParametersDefinitionProperty)) {
         job.addProperty(new ParametersDefinitionProperty([
             new StringParameterDefinition('RELEASE_ID', '', 'Номер сборки и 12 символов хеша коммита'),

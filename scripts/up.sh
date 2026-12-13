@@ -21,7 +21,6 @@ SONAR_ADMIN_PASSWORD="$(cat .lab/sonar-admin-password)" \
 NEXUS_URL="http://127.0.0.1:${NEXUS_PORT:-8081}" \
 SONAR_URL="http://127.0.0.1:${SONAR_PORT:-9000}" \
     python3 scripts/configure.py
-# При замене токена обновляем bind mount и Jenkins Credentials. Данные хранятся в томе.
 docker compose up -d --build --force-recreate jenkins
 
 url="http://127.0.0.1:${JENKINS_PORT:-8090}"

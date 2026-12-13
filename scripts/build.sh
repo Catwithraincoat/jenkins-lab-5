@@ -2,7 +2,6 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# Внутри контейнера уже есть CLI той же версии, что и сервер Jenkins.
 docker compose exec -T jenkins sh -ec '
     export JENKINS_USER_ID=admin
     export JENKINS_API_TOKEN="$(cat /run/secrets/jenkins-password)"
