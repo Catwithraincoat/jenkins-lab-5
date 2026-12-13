@@ -1,0 +1,68 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+        timeout(time: 15, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+    parameters {
+        string(name: 'RELEASE_ID', trim: true, description: 'Номер сборки и 12 символов хеша коммита')
+        string(name: 'SHA256', trim: true, description: 'SHA-256 файла app.jar из лога сборки')
+    }
+    environment {
+        NEXUS_URL = 'http://nexus:8081/repository/lab-releases'
+        NEXUS_CREDENTIALS_ID = 'nexus_cred'
+    }
+    stages {
+        stage('Validate release') {
+            steps {
+                deleteDir()
+                script {
+                    if (!(params.RELEASE_ID ==~ /[0-9]+-[0-9a-f]{12}/) || !(params.SHA256 ==~ /[0-9a-f]{64}/)) {
+                        error 'Проверьте RELEASE_ID и SHA256 в выводе задания lab-5-build'
+                    }
+                    currentBuild.description = params.RELEASE_ID
+                }
+            }
+        }
+        stage('Download from Nexus') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: env.NEXUS_CREDENTIALS_ID,
+                        usernameVariable: 'NX_USER', passwordVariable: 'NX_PASS')]) {
+                    sh '''
+                        set +x
+                        curl --fail --silent --show-error --retry 2 -u "$NX_USER:$NX_PASS" \
+                            -o app.jar "$NEXUS_URL/spring-health/$RELEASE_ID/app.jar"
+                    '''
+                }
+                sh 'echo "$SHA256  app.jar" | sha256sum --check -'
+            }
+        }
+        stage('Git clone Ansible') {
+            steps {
+                dir('source') {
+                    checkout scm
+                    sh '''
+                        revision=${RELEASE_ID#*-}
+                        git merge-base --is-ancestor "$revision" HEAD
+                        git checkout --detach "$revision"
+                    '''
+                }
+            }
+        }
+        stage('Run Ansible') {
+            steps {
+                withCredentials([sshUserPrivateKey(credentialsId: 'app_ssh', keyFileVariable: 'SSH_KEY')]) {
+                    dir('source/ansible') {
+                        sh '''
+                            ansible-playbook site.yml --private-key "$SSH_KEY" \
+                                -e "artifact_path=$WORKSPACE/app.jar" -e "release_id=$RELEASE_ID"
+                        '''
+                    }
+                }
+                sh 'curl --fail --silent --show-error http://app:8080/health'
+            }
+        }
+    }
+}

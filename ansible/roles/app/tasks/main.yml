@@ -1,0 +1,64 @@
+---
+- name: Установить Java 21
+  ansible.builtin.apt:
+    name: openjdk-21-jre-headless
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Создать системного пользователя приложения
+  ansible.builtin.user:
+    name: spring
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Создать каталог приложения
+  ansible.builtin.file:
+    path: /opt/spring-health
+    state: directory
+    mode: "0755"
+
+- name: Скопировать JAR из рабочей директории Jenkins
+  ansible.builtin.copy:
+    src: "{{ artifact_path }}"
+    dest: /opt/spring-health/app.jar
+    mode: "0644"
+  notify: Перезапустить приложение
+
+- name: Настроить Spring Boot
+  ansible.builtin.template:
+    src: application.properties.j2
+    dest: /opt/spring-health/application.properties
+    mode: "0644"
+  notify: Перезапустить приложение
+
+- name: Установить скрипт запуска
+  ansible.builtin.copy:
+    src: start.sh
+    dest: /opt/spring-health/start.sh
+    mode: "0755"
+  notify: Перезапустить приложение
+
+- name: Добавить приложение в конфигурацию Supervisor
+  ansible.builtin.copy:
+    src: spring.conf
+    dest: /etc/supervisor/conf.d/spring.conf
+    mode: "0644"
+
+- name: Применить настройки Supervisor
+  ansible.builtin.command: supervisorctl update spring
+  register: supervisor_update
+  changed_when: supervisor_update.stdout != ''
+
+- name: Проверить состояние приложения
+  ansible.builtin.command: supervisorctl status spring
+  register: process_status
+  changed_when: false
+  failed_when: process_status.rc not in [0, 3]
+
+- name: Запустить остановленное приложение
+  ansible.builtin.command: supervisorctl start spring
+  when: process_status.rc == 3
+  register: process_start

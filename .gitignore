@@ -1,0 +1,8 @@
+.lab/
+.env
+.idea/
+.vscode/
+.DS_Store
+app/target/
+*.retry
+__pycache__/
