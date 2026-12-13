@@ -1,0 +1,4 @@
+---
+- name: Перезапустить приложение
+  ansible.builtin.command: supervisorctl restart spring
+  when: not supervisor_update.changed and not process_start.changed

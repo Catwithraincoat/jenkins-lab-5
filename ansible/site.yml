@@ -1,0 +1,43 @@
+---
+- name: Развернуть сборку из Nexus
+  hosts: app
+  pre_tasks:
+    - name: Проверить ОС, права и параметры сборки
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '13'
+          - ansible_facts.user_id == 'root'
+          - release_id | default('') is match('^[0-9]+-[0-9a-f]{12}$')
+          - artifact_path | default('') is match('^/(.*/)?app[.]jar$')
+        fail_msg: Нужны Debian 13, доступ root, release_id вида 1-012345abcdef и абсолютный путь к app.jar.
+
+    - name: Найти скачанный JAR в рабочем каталоге Jenkins
+      ansible.builtin.stat:
+        path: "{{ artifact_path }}"
+        get_checksum: false
+      delegate_to: localhost
+      register: jar
+
+    - name: Проверить артефакт перед установкой Java
+      ansible.builtin.assert:
+        that:
+          - jar.stat.isreg | default(false)
+          - jar.stat.size > 0
+        fail_msg: "Файл {{ artifact_path }} отсутствует или пуст."
+
+  roles:
+    - app
+
+  post_tasks:
+    - name: Дождаться ответа именно от развернутой версии
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ app_port }}/health"
+      register: health
+      until:
+        - health.status == 200
+        - health.json.status | default('') == 'UP'
+        - health.json.application | default('') == app_name
+        - health.json.version | default('') == release_id
+      retries: 30
+      delay: 2

@@ -1,0 +1,97 @@
+pipeline {
+    agent any
+    options {
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+    environment {
+        NEXUS_URL = 'http://nexus:8081/repository/lab-releases'
+        NEXUS_CREDENTIALS_ID = 'nexus_cred'
+        SONAR_HOST_URL = 'http://sonar:9000'
+    }
+    stages {
+        stage('Environment Check') {
+            steps {
+                sh '''
+                    echo "JAVA_HOME=$JAVA_HOME"
+                    java -version
+                    mvn -version
+                    git --version
+                '''
+            }
+        }
+        stage('Git clone') {
+            steps {
+                deleteDir()
+                checkout scm
+                script {
+                    def commit = sh(script: 'git rev-parse HEAD | cut -c1-12', returnStdout: true).trim()
+                    env.RELEASE_ID = "${env.BUILD_NUMBER}-${commit}"
+                    currentBuild.description = env.RELEASE_ID
+                }
+            }
+        }
+        stage('Compile') {
+            steps {
+                dir('app') { sh 'mvn -B -ntp clean compile' }
+            }
+        }
+        stage('Run tests') {
+            steps {
+                dir('app') { sh 'mvn -B -ntp test' }
+            }
+            post {
+                always {
+                    junit testResults: 'app/target/surefire-reports/TEST-*.xml', allowEmptyResults: true
+                    sh 'test -n "$(find app/target/allure-results -name "*-result.json" -print -quit)"'
+                    allure commandline: 'allure', reportBuildPolicy: 'ALWAYS',
+                        results: [[path: 'app/target/allure-results']]
+                }
+            }
+        }
+        stage('Package') {
+            steps {
+                dir('app') { sh 'mvn -B -ntp -DskipTests package' }
+            }
+        }
+        stage('SonarQube Analysis') {
+            steps {
+                withCredentials([string(credentialsId: 'sonar_token', variable: 'SONAR_TOKEN')]) {
+                    dir('app') {
+                        sh '''
+                            mvn -B -ntp sonar:sonar -Dsonar.projectKey=spring-health \
+                                -Dsonar.projectVersion="$RELEASE_ID" -Dsonar.qualitygate.wait=true
+                        '''
+                    }
+                }
+            }
+        }
+        stage('Deploy to Nexus') {
+            steps {
+                script {
+                    env.JAR_SHA256 = sh(script: 'sha256sum app/target/app.jar | cut -d" " -f1',
+                        returnStdout: true).trim()
+                    echo "RELEASE_ID=${env.RELEASE_ID} SHA256=${env.JAR_SHA256}"
+                }
+                withCredentials([usernamePassword(credentialsId: env.NEXUS_CREDENTIALS_ID,
+                        usernameVariable: 'NX_USER', passwordVariable: 'NX_PASS')]) {
+                    sh '''
+                        set +x
+                        curl --fail --silent --show-error -u "$NX_USER:$NX_PASS" \
+                            --upload-file app/target/app.jar "$NEXUS_URL/spring-health/$RELEASE_ID/app.jar"
+                    '''
+                }
+            }
+        }
+        stage('Run deploy job') {
+            steps {
+                build job: 'lab-5-deploy', wait: true, propagate: true, parameters: [
+                    string(name: 'RELEASE_ID', value: env.RELEASE_ID),
+                    string(name: 'SHA256', value: env.JAR_SHA256)
+                ]
+            }
+        }
+    }
+}
