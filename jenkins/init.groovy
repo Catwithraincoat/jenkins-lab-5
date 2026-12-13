@@ -3,6 +3,8 @@ import com.cloudbees.plugins.credentials.CredentialsScope
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider
 import com.cloudbees.plugins.credentials.domains.Domain
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl
+import hudson.model.ParametersDefinitionProperty
+import hudson.model.StringParameterDefinition
 import hudson.model.User
 import hudson.plugins.git.BranchSpec
 import hudson.plugins.git.GitSCM
@@ -61,6 +63,13 @@ def branch = new BranchSpec('*/' + System.getenv('LAB_BRANCH'))
 ['deploy', 'build'].each { stage ->
     def name = "lab-5-$stage"
     def job = jenkins.getItem(name) ?: jenkins.createProject(WorkflowJob, name)
+    // Jenkins фильтрует переменные окружения до первого чтения Jenkinsfile.deploy.
+    if (stage == 'deploy' && !job.getProperty(ParametersDefinitionProperty)) {
+        job.addProperty(new ParametersDefinitionProperty([
+            new StringParameterDefinition('RELEASE_ID', '', 'Номер сборки и 12 символов хеша коммита'),
+            new StringParameterDefinition('SHA256', '', 'SHA-256 файла app.jar из лога сборки')
+        ]))
+    }
     def scm = new GitSCM([remote], [branch], false, [], null, null, [])
     job.definition = new CpsScmFlowDefinition(scm, "jenkins/Jenkinsfile.$stage")
     job.save()

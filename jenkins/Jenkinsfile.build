@@ -3,6 +3,7 @@ pipeline {
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
+        skipStagesAfterUnstable()
         timeout(time: 30, unit: 'MINUTES')
         buildDiscarder(logRotator(numToKeepStr: '15'))
     }
@@ -44,7 +45,7 @@ pipeline {
             }
             post {
                 always {
-                    junit testResults: 'app/target/surefire-reports/TEST-*.xml', allowEmptyResults: true
+                    junit 'app/target/surefire-reports/TEST-*.xml'
                     sh 'test -n "$(find app/target/allure-results -name "*-result.json" -print -quit)"'
                     allure commandline: 'allure', reportBuildPolicy: 'ALWAYS',
                         results: [[path: 'app/target/allure-results']]

@@ -8,4 +8,5 @@ RUN apt-get update \
 RUN touch -d @0 /var/lib/apt/lists
 
 COPY docker/sshd.conf /etc/supervisor/conf.d/sshd.conf
-CMD ["sh", "-ec", "ssh-keygen -A && exec supervisord -n -c /etc/supervisor/supervisord.conf"]
+# В Linux файл на bind mount может принадлежать пользователю хоста.
+CMD ["sh", "-ec", "install -D -m 0600 /keys/authorized_keys /root/.ssh/authorized_keys && ssh-keygen -A && exec supervisord -n -c /etc/supervisor/supervisord.conf"]
